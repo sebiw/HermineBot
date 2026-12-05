@@ -4,6 +4,9 @@ Alle wesentlichen Änderungen am Hermine-Bot werden in dieser Datei festgehalten
 
 ## [Unreleased]
 
+### Geändert
+- Das Menü steht am PC wie im StAN-Manager als Leiste links neben jeder Seite, Name und Abmelden stehen oben darin, am Handy öffnet sich dasselbe Menü über ☰.
+
 ## [4.2.2] - 2026-11-17
 
 ### Geändert

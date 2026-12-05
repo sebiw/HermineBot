@@ -1,31 +1,71 @@
 {% extends 'base.html.twig' %}
 
+{#
+    Aufbau wie templates/_navigation.html.twig im StAN-Manager (Seitenleiste, ROADMAP 48 dort): Anmeldekarte oben, darunter Bereiche
+    mit Punkten; ein Punkt mit Unterpunkten hat einen Pfeil, der sie auf- und zuklappt (assets/main-nav.js aus stan.js), offen ist der
+    Weg zur aktuellen Seite. Am PC Leiste links, am Handy und Tablet dasselbe Menü über ☰.
+#}
+{% macro link( item ) %}
+    <a href="{{ item.url }}" class="nav-link{{ item.current ? ' is-current' }}{{ item.onPath ? ' is-on-path' }}"{% if item.current %} aria-current="page"{% endif %}>{{ item.label }}</a>
+{% endmacro %}
+
+{% macro items( items ) %}
+    {% for item in items %}
+        {% if item.children is empty %}
+            {{ _self.link( item ) }}
+        {% else %}
+            <div class="nav-group{{ item.onPath ? ' is-on-path' }}" data-nav-group="{{ item.key }}">
+                <div class="nav-row">
+                    {{ _self.link( item ) }}
+                    <button type="button" class="nav-arrow" aria-expanded="{{ item.onPath ? 'true' : 'false' }}" aria-controls="nav-{{ item.key }}" aria-label="Unterpunkte von {{ item.label }}"></button>
+                </div>
+                <div class="nav-children" id="nav-{{ item.key }}"{% if not item.onPath %} hidden{% endif %}>
+                    {{ _self.items( item.children ) }}
+                </div>
+            </div>
+        {% endif %}
+    {% endfor %}
+{% endmacro %}
+
 {% block nav %}
-    {# Aufbau wie templates/_navigation.html.twig im StAN-Manager: Bereich mit Unterpunkten = Link mit data-nav-toggle und
-       direkt dahinter seine nav.secondary; am Rechner erscheinen nur die Unterpunkte des aktuellen Bereichs, am Handy klappen sie auf #}
     {% set route = app.current_route %}
-    {% set eventsActive = route starts with 'events' and route != 'events_log' or route starts with 'execute_events' %}
-    {% set usersActive = route starts with 'user' %}
-    <a href="{{ path('events') }}" class="{{ eventsActive ? 'active' }}" data-nav-toggle="nav-group-events">Events</a>
-    <nav class="secondary{{ eventsActive ? ' is-current is-open' }}" id="nav-group-events">
-        <a href="{{ path('events') }}" class="{{ route in [ 'events' , 'events_edit' , 'events_save' ] ? 'active' }}">Übersicht</a>
-        <a href="{{ path('events_new') }}" class="{{ route in [ 'events_new' , 'events_create' ] ? 'active' }}">Neues Event</a>
-        <a href="{{ path('execute_events') }}" class="{{ route starts with 'execute_events' ? 'active' }}">Event-Ausführer</a>
-    </nav>
-    <a href="{{ path('events_log') }}" class="{{ route == 'events_log' ? 'active' }}">Logs</a>
+    {% set eventsOverview = route in [ 'events' , 'events_edit' , 'events_save' ] %}
+    {% set eventsNew = route in [ 'events_new' , 'events_create' ] %}
+    {% set eventsExecute = route starts with 'execute_events' %}
+    {% set usersOverview = route in [ 'users' , 'user_edit' , 'user_save' ] %}
+    {% set usersNew = route in [ 'users_new' , 'users_create' ] %}
+
+    {% if app.user %}
+        {# Anmeldekarte wie im StAN-Manager; der Bot hat keine Profilseite, deshalb nur der Name #}
+        <div class="nav-account">
+            <span class="nav-account-name"><span class="nav-account-icon" aria-hidden="true">👤</span><span class="nav-account-text">{{ app.user.username }}<small>Angemeldet</small></span></span>
+            <a href="{{ logout_path() }}" class="nav-account-logout">Abmelden</a>
+        </div>
+    {% endif %}
+
+    <div class="nav-section b-thw">
+        <div class="nav-section-title">Hermine</div>
+        {{ _self.items( [
+            { key: 'events', label: 'Events', url: path('events'), current: false, onPath: eventsOverview or eventsNew or eventsExecute, children: [
+                { label: 'Übersicht', url: path('events'), current: eventsOverview, onPath: false, children: [] },
+                { label: 'Neues Event', url: path('events_new'), current: eventsNew, onPath: false, children: [] },
+                { label: 'Event-Ausführer', url: path('execute_events'), current: eventsExecute, onPath: false, children: [] },
+            ] },
+            { label: 'Logs', url: path('events_log'), current: route == 'events_log', onPath: false, children: [] },
+        ] ) }}
+    </div>
+
     {% if is_granted('ROLE_ADMIN') %}
-        <a href="{{ path('users') }}" class="{{ usersActive ? 'active' }}" data-nav-toggle="nav-group-users">Nutzer</a>
-        <nav class="secondary{{ usersActive ? ' is-current is-open' }}" id="nav-group-users">
-            <a href="{{ path('users') }}" class="{{ route in [ 'users' , 'user_edit' , 'user_save' ] ? 'active' }}">Übersicht</a>
-            <a href="{{ path('users_new') }}" class="{{ route in [ 'users_new' , 'users_create' ] ? 'active' }}">Neuer Nutzer</a>
-        </nav>
-        <a href="{{ path('jobs') }}" class="{{ route starts with 'jobs' ? 'active' }}">Hintergrundaufgaben</a>
+        <div class="nav-section">
+            <div class="nav-section-title">Administration</div>
+            {{ _self.items( [
+                { key: 'users', label: 'Nutzer', url: path('users'), current: false, onPath: usersOverview or usersNew, children: [
+                    { label: 'Übersicht', url: path('users'), current: usersOverview, onPath: false, children: [] },
+                    { label: 'Neuer Nutzer', url: path('users_new'), current: usersNew, onPath: false, children: [] },
+                ] },
+                { label: 'Hintergrundaufgaben', url: path('jobs'), current: route starts with 'jobs', onPath: false, children: [] },
+            ] ) }}
+        </div>
     {% endif %}
     {{ parent() }}
-{% endblock %}
-
-{% block topnav %}
-    {% if app.user %}
-        <span class="login-hint no-print">Eingeloggt als {{ app.user.username }}, <a href="{{ logout_path() }}">Ausloggen</a></span>
-    {% endif %}
 {% endblock %}
