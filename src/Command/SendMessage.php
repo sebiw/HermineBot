@@ -6,6 +6,7 @@ namespace App\Command;
 use App\Core\Config;
 use App\Core\DatabaseLogger;
 use App\Core\MessageDecorator;
+use App\Core\NotSentException;
 use App\Kernel;
 use App\Service\AppService;
 use Doctrine\Persistence\ManagerRegistry;
@@ -102,6 +103,9 @@ class SendMessage extends Command
 
         $conversationId = $conversation = null;
 
+        // Alles bis zum Senden: scheitert es, ist sicher nichts gepostet (NotSentException, „posted: no“ an /api/send-message)
+        try {
+
         $channelTarget = trim( $input->getOption('channel') );
         if( empty( $channelTarget ) || !in_array( $channelTarget , $this->getAppService()->getAppConfig()->getAllowedChannelNames() ) ){
             throw new \Exception('Invalid Channel-Target: ' . $channelTarget );
@@ -182,6 +186,9 @@ class SendMessage extends Command
         if( !$input->getOption('literal') ){
             $eventText = $messageDecorator->replace( $eventText );
         }
+        } catch( \Throwable $exception ){
+            throw NotSentException::wrap( $exception );
+        }
 
         // Send message!
         if( $channelTarget !== null ){
@@ -207,8 +214,9 @@ class SendMessage extends Command
         }
 
         // Nicht angenommen -> Fehler melden, statt Erfolg vorzutäuschen (Wiederholen ist Sache des Aufrufers)
+        // Hermine hat abgelehnt: nicht gepostet, ein neuer Versuch ist erlaubt
         if( $result->_getStatusValue() != 'OK' ){
-            throw new \Exception(sprintf('Sending message failed, status: %s' , $result->_getStatusValue() ));
+            throw new NotSentException(sprintf('Sending message failed, status: %s' , $result->_getStatusValue() ));
         }
 
         $jsonResult['status'] = 'OK';

@@ -14,6 +14,7 @@ use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Output\BufferedOutput;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
+use App\Core\NotSentException;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -73,11 +74,21 @@ class ApiController extends AbstractController
         }
 
         $logger->emergency(sprintf('Message sent via REST to %s FAILED' , $channel ), ['error' => $commandOutput] );
-        // Stacktrace nur ins Log, nicht an den Aufrufer
+        // Stacktrace nur ins Log, nicht an den Aufrufer; „posted“ sagt, ob ein neuer Versuch erlaubt ist (postedOf())
         return new JsonResponse([
             'status' => 'ERROR',
-            'content' => trim( preg_replace( '/\n\s*Exception trace:.*$/s' , '' , $commandOutput ) ?? $commandOutput )
+            'content' => trim( preg_replace( '/\n\s*Exception trace:.*$/s' , '' , $commandOutput ) ?? $commandOutput ),
+            'posted' => self::postedOf( $exitCode ),
         ], Response::HTTP_INTERNAL_SERVER_ERROR );
+    }
+
+    /**
+     * Ob bei einem Fehler etwas gepostet wurde: „no“ = sicher nicht (vor dem Senden gescheitert oder von Hermine abgelehnt, neuer
+     * Versuch erlaubt), „unknown“ = kann schon im Channel stehen (kein neuer Versuch). Feld seit 4.4.0, nur bei 500.
+     */
+    public static function postedOf( int $exitCode ): string
+    {
+        return $exitCode === NotSentException::EXIT_CODE ? 'no' : 'unknown';
     }
 
     /**
@@ -165,6 +176,8 @@ class ApiController extends AbstractController
             return $this->errorResponse('Channel not allowed!' , Response::HTTP_FORBIDDEN );
         }
 
+        // Bis zum Senden scheitert nichts, was schon gepostet hat: „posted: no“, danach „unknown“ (postedOf())
+        $sending = false;
         try {
             $mediator = $app->getMediator();
             if( !$mediator->login() ){
@@ -195,20 +208,22 @@ class ApiController extends AbstractController
                 } catch( \Throwable $e ){
                     // The reason helps with the first attempts (e.g. keys that cannot be verified) – it contains no message text
                     $logger->error( sprintf('Creating a conversation via REST failed (user %s)' , $userId ) , [ 'error' => $e->getMessage() ] );
-                    return $this->errorResponse( 'Creating the conversation failed: ' . $e->getMessage() , Response::HTTP_BAD_GATEWAY );
+                    return $this->errorResponse( 'Creating the conversation failed: ' . $e->getMessage() , Response::HTTP_BAD_GATEWAY , 'no' );
                 }
                 $logger->info( sprintf('Conversation created via REST (user %s, conversation %s)' , $userId , $conversation->getId() ) );
             }
             if( !$created ){
                 $mediator->decryptConversationPrivateKey( $conversation );
             }
+            $sending = true;
             $result = $mediator->sendMessageToConversation( $message . $config->getAutoAppendToMessages() , $conversation );
+            $sending = false;
             if( $result->_getStatusValue() != 'OK' ){
                 throw new \Exception( sprintf('Sending message failed, status: %s' , $result->_getStatusValue() ) );
             }
         } catch( \Throwable $e ){
             $logger->error( sprintf('Direct message via REST failed (user %s)' , $userId ) , [ 'error' => $e->getMessage() ] );
-            return $this->errorResponse('Sending the direct message failed!' , Response::HTTP_INTERNAL_SERVER_ERROR );
+            return $this->errorResponse('Sending the direct message failed!' , Response::HTTP_INTERNAL_SERVER_ERROR , $sending ? 'unknown' : 'no' );
         }
 
         $logger->info( sprintf('Direct message sent via REST (user %s, conversation %s)' , $userId , $conversation->getId() ) );
@@ -232,12 +247,12 @@ class ApiController extends AbstractController
      * @param int $statusCode
      * @return JsonResponse
      */
-    protected function errorResponse( string $message , int $statusCode ): JsonResponse
+    protected function errorResponse( string $message , int $statusCode , ?string $posted = null ): JsonResponse
     {
         return new JsonResponse([
             'status' => 'ERROR',
             'message' => $message
-        ], $statusCode );
+        ] + ( $posted === null ? [] : [ 'posted' => $posted ] ), $statusCode );
     }
 
 
