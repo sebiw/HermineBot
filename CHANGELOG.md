@@ -4,6 +4,8 @@ Alle wesentlichen Änderungen am Hermine-Bot werden in dieser Datei festgehalten
 
 ## [Unreleased]
 
+## [4.4.0] - 2026-12-09
+
 ### Geändert
 - Scheitert ein Post an Hermine, sagt der Bot dem StAN-Manager jetzt, ob sicher nichts gepostet wurde; nur dann versucht der StAN-Manager es erneut, damit kein Post doppelt im Channel steht.
 
